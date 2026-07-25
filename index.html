@@ -155,13 +155,36 @@ button{font-family:inherit;cursor:pointer}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
 .chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:8px;cursor:pointer}
 kbd{background:var(--panel3);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:10px}
+.ph-grab{position:absolute;top:-2px;left:-8px;width:18px;height:16px;pointer-events:auto;cursor:ew-resize}
+.clip .fade-h{position:absolute;top:1px;width:11px;height:11px;z-index:5;cursor:pointer}
+.clip .fade-h::after{content:"";position:absolute;inset:0;background:#fff;border:1px solid rgba(0,0,0,.4);border-radius:50%;opacity:.9;box-shadow:0 0 3px rgba(0,0,0,.5)}
+.clip .fade-h.l{left:0}.clip .fade-h.r{right:0}
+.fade-tri{position:absolute;top:0;height:100%;pointer-events:none;opacity:.4}
+.kbd-row{display:flex;align-items:center;justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);font-size:12px}
+.kbd-row .k{background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 12px;font-size:11px;min-width:78px;text-align:center}
+.kbd-row .k.rec{border-color:var(--accent);color:var(--accent)}
+.detach-btn{width:100%;background:var(--panel3);border:1px solid var(--line);color:var(--text);padding:9px;border-radius:8px;margin-bottom:8px}
+.detach-btn:hover{border-color:var(--accent2)}
 </style>
 </head>
 <body>
 <div id="app">
   <div id="topbar">
     <div id="logo">Clip<span>Forge</span></div>
+    <button class="tb-btn" id="btn-yt" title="Convert a YouTube video to MP4 or MP3">▶ Convert YouTube → MP4/MP3</button>
     <button class="tb-btn" id="btn-import">+ Import media</button>
+    <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)">Format
+      <select id="fmt" class="tb-btn" style="padding:6px 8px">
+        <option value="1280x720">16:9 Landscape</option>
+        <option value="720x1280">9:16 Short / Reels</option>
+        <option value="864x1080">4:5 Portrait</option>
+        <option value="720x720">1:1 Square</option>
+        <option value="1080x1080">1:1 HD</option>
+        <option value="custom">Custom…</option>
+      </select></label>
+    <button class="tb-btn" id="btn-keys" title="Keyboard shortcuts">⌨ Shortcuts</button>
+    <button class="tb-btn" id="btn-saveproj" title="Download a backup of the whole project">💾 Save project</button>
+    <button class="tb-btn" id="btn-openproj" title="Open a .clipforge backup">📂 Open</button>
     <button class="tb-btn" id="btn-newproj">New</button>
     <div class="spacer"></div>
     <span class="hint" id="autosave-hint">Auto-saved</span>
@@ -237,7 +260,7 @@ kbd{background:var(--panel3);border:1px solid var(--line);border-radius:4px;padd
           <div id="tl-scroll">
             <div id="ruler"></div>
             <div id="tracks-area">
-              <div id="playhead" style="left:0"></div>
+              <div id="playhead" style="left:0"><div class="ph-grab"></div></div>
             </div>
           </div>
         </div>
@@ -254,6 +277,7 @@ kbd{background:var(--panel3);border:1px solid var(--line);border-radius:4px;padd
 
 <input type="file" id="file-input" multiple accept="video/*,audio/*,image/*" style="display:none">
 <input type="file" id="file-input-sfx" multiple accept="audio/*" style="display:none">
+<input type="file" id="file-input-proj" accept=".clipforge,application/json" style="display:none">
 
 <div id="modal"><div class="modal-card" id="modal-card"></div></div>
 <div id="toast"></div>
@@ -392,7 +416,7 @@ function renderSFX(){
   S.sfx.forEach(s=>{
     const d=document.createElement('div'); d.className='sfx-item'; d.draggable=true;
     d.innerHTML=`<button class="sfx-play">▶</button><div class="sfx-meta"><div class="sfx-name">${esc(s.name)}</div><div class="sfx-dur">${fmt(s.duration)}</div></div><button class="sfx-del" title="Remove">✕</button>`;
-    d.querySelector('.sfx-play').onclick=ev=>{ ev.stopPropagation(); const a=new Audio(s.url); a.play(); };
+    d.querySelector('.sfx-play').onclick=ev=>{ ev.stopPropagation(); toggleSfxPreview(s, d.querySelector('.sfx-play')); };
     d.querySelector('.sfx-del').onclick=async ev=>{ ev.stopPropagation();
       S.sfx=S.sfx.filter(x=>x.id!==s.id); try{await idbDel('sfx',s.id);}catch(e){} renderSFX(); toast('Removed from library'); };
     d.ondragstart=ev=>{ ev.dataTransfer.setData('text/sfx', s.id); };
@@ -400,6 +424,17 @@ function renderSFX(){
   });
 }
 function esc(s){ return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* single shared SFX preview — clicking again stops it */
+let previewAudio=null, previewId=null, previewBtn=null;
+function stopSfxPreview(){ if(previewAudio){ previewAudio.pause(); previewAudio.currentTime=0; }
+  if(previewBtn) previewBtn.textContent='▶'; previewAudio=null; previewId=null; previewBtn=null; }
+function toggleSfxPreview(s, btn){
+  if(previewId===s.id){ stopSfxPreview(); return; }
+  stopSfxPreview();
+  previewAudio=new Audio(s.url); previewId=s.id; previewBtn=btn; btn.textContent='⏸';
+  previewAudio.onended=stopSfxPreview; previewAudio.play().catch(()=>{});
+}
 
 /* ============================================================
    Media pool render
@@ -558,9 +593,11 @@ function clipEl(c){
   if(m&&m.type==='video'&&m.thumb) inner+=`<div class="c-thumb" style="background-image:url('${m.thumb}')"></div>`;
   if(m&&m.type==='image') inner+=`<div class="c-thumb" style="background-image:url('${m.url}')"></div>`;
   if(c.kind==='audio') inner+=`<div class="c-wave"></div>`;
-  if(c.fadeIn>0) inner+=`<div class="fade-tri" style="left:0;width:${c.fadeIn*S.pxPerSec}px;background:linear-gradient(90deg,#000,transparent)"></div>`;
-  if(c.fadeOut>0) inner+=`<div class="fade-tri" style="right:0;width:${c.fadeOut*S.pxPerSec}px;background:linear-gradient(270deg,#000,transparent)"></div>`;
+  inner+=`<div class="fade-tri l" style="left:0;width:${c.fadeIn*S.pxPerSec}px;background:linear-gradient(90deg,#000,transparent)"></div>`;
+  inner+=`<div class="fade-tri r" style="right:0;width:${c.fadeOut*S.pxPerSec}px;background:linear-gradient(270deg,#000,transparent)"></div>`;
   inner+=`<div class="handle l"></div><div class="handle r"></div>`;
+  inner+=`<div class="fade-h l" style="left:${c.fadeIn*S.pxPerSec}px" title="Drag for fade in"></div>`;
+  inner+=`<div class="fade-h r" style="right:${c.fadeOut*S.pxPerSec}px" title="Drag for fade out"></div>`;
   d.innerHTML=inner;
   attachClipDrag(d,c);
   return d;
@@ -572,22 +609,22 @@ function clipEl(c){
 function attachClipDrag(d,c){
   const onDown=e=>{
     if(e.button!==0) return;
+    if(e.target.classList.contains('fade-h')){ startFadeDrag(e,c,d,e.target.classList.contains('l')?'in':'out'); return; }
     const handle=e.target.classList.contains('handle')?(e.target.classList.contains('l')?'l':'r'):null;
     e.preventDefault(); selectClip(c.id);
     const startX=e.clientX, oStart=c.start, oDur=c.duration, oIn=c.inPoint;
     const maxSrc=(c.kind==='image'||c.kind==='text')?1e9:c.srcDuration/c.speed;
     const move=ev=>{
       const dx=(ev.clientX-startX)/S.pxPerSec;
-      if(!handle){ c.start=Math.max(0, snap(oStart+dx)); }
+      if(!handle){ c.start=Math.max(0, snapTime(oStart+dx, c.id)); }
       else if(handle==='l'){
-        let ns=snap(oStart+dx); let nd=oDur-(ns-oStart);
+        let ns=snapTime(oStart+dx, c.id); let nd=oDur-(ns-oStart);
         if(nd<0.1){ ns=oStart+oDur-0.1; nd=0.1; }
         if(ns<0){ ns=0; nd=oStart+oDur; }
         const newIn=oIn+(ns-oStart)*c.speed;
-        if(c.kind!=='image'&&c.kind!=='text'&&newIn<0){ /* clamp */ }
         c.start=ns; c.duration=nd; if(c.kind!=='image'&&c.kind!=='text') c.inPoint=Math.max(0,newIn);
       } else {
-        let nd=snap(oDur+dx); nd=Math.max(0.1, nd);
+        let end=snapTime(oStart+oDur+dx, c.id); let nd=Math.max(0.1, end-oStart);
         if(c.kind!=='image'&&c.kind!=='text') nd=Math.min(nd, maxSrc-c.inPoint);
         c.duration=nd;
       }
@@ -598,6 +635,31 @@ function attachClipDrag(d,c){
     document.addEventListener('mousemove',move); document.addEventListener('mouseup',up);
   };
   d.addEventListener('mousedown',onDown);
+}
+/* ---- magnetic snapping ---- */
+function snapTime(t, excludeId){
+  const thr=8/S.pxPerSec; let best=t, bd=thr;
+  const pts=[0, S.time];
+  S.clips.forEach(c=>{ if(c.id===excludeId) return; pts.push(c.start, clipEnd(c)); });
+  for(const p of pts){ const dd=Math.abs(p-t); if(dd<bd){ bd=dd; best=p; } }
+  return Math.round(best*100)/100;
+}
+/* ---- fade handle drag ---- */
+function startFadeDrag(e,c,d,which){
+  e.preventDefault(); e.stopPropagation(); selectClip(c.id);
+  const startX=e.clientX, o=which==='in'?c.fadeIn:c.fadeOut;
+  const move=ev=>{ let dx=(ev.clientX-startX)/S.pxPerSec; let v=which==='in'?o+dx:o-dx;
+    v=clamp(v,0,Math.min(c.duration,5)); if(which==='in')c.fadeIn=v; else c.fadeOut=v; updClipFades(d,c); draw(); };
+  const up=()=>{ document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up); saveProject(); renderProps(); };
+  document.addEventListener('mousemove',move); document.addEventListener('mouseup',up);
+}
+function updClipFades(d,c){
+  const tl=d.querySelector('.fade-tri.l'), tr=d.querySelector('.fade-tri.r');
+  const hl=d.querySelector('.fade-h.l'), hr=d.querySelector('.fade-h.r');
+  if(tl) tl.style.width=(c.fadeIn*S.pxPerSec)+'px';
+  if(tr) tr.style.width=(c.fadeOut*S.pxPerSec)+'px';
+  if(hl) hl.style.left=(c.fadeIn*S.pxPerSec)+'px';
+  if(hr) hr.style.right=(c.fadeOut*S.pxPerSec)+'px';
 }
 function updateClipDom(d,c){
   d.style.left=(c.start*S.pxPerSec)+'px'; d.style.width=Math.max(8,c.duration*S.pxPerSec)+'px';
@@ -668,6 +730,9 @@ function renderProps(){
   if(c.kind==='video'||c.kind==='audio')
     h+=`<div class="row"><label>Volume</label><input type="range" id="p-vol" min="0" max="1.5" step="0.05" value="${c.volume}"><span class="val">${Math.round(c.volume*100)}</span></div>`;
   h+=`</div>`;
+  if(c.kind==='video')
+    h+=`<div class="prop-sec"><button class="detach-btn" id="p-detach">🔊 Detach audio to its own track</button>
+        <button class="detach-btn" id="p-dup">⧉ Duplicate clip</button></div>`;
   h+=`<div class="prop-sec"><button class="del-clip" id="p-del">🗑 Delete clip</button></div>`;
   box.innerHTML=h;
   bindProps(c);
@@ -701,6 +766,20 @@ function bindProps(c){
     if(c.kf[p]&&c.kf[p].length) setKf(c,p,parseFloat(inp.value)); saveProject(); draw(); }; });
   $$('#props [data-kf]').forEach(btn=>{ btn.onclick=()=>{ const p=btn.dataset.kf; toggleKf(c,p); renderProps(); }; });
   const del=$('#p-del'); if(del) del.onclick=delClip;
+  const dt=$('#p-detach'); if(dt) dt.onclick=detachAudio;
+  const dup=$('#p-dup'); if(dup) dup.onclick=duplicateClip;
+}
+function detachAudio(){
+  const c=S.clips.find(x=>x.id===S.sel); if(!c||c.kind!=='video') return toast('Select a video clip');
+  let at=S.tracks.find(t=>t.type==='audio'); if(!at){ at=newTrack('audio','Audio 1'); S.tracks.push(at); }
+  const a=baseClip({ id:uid(), kind:'audio', mediaId:c.mediaId, trackId:at.id, start:c.start, duration:c.duration,
+    inPoint:c.inPoint, srcDuration:c.srcDuration, speed:c.speed, volume:c.volume||1 });
+  c.noAudio=true; S.clips.push(a); layoutTracks(); selectClip(a.id); recomputeDuration(); saveProject(); toast('Audio detached to its own track');
+}
+function duplicateClip(){
+  const c=S.clips.find(x=>x.id===S.sel); if(!c) return;
+  const n=baseClip(Object.assign(JSON.parse(JSON.stringify(c)),{ id:uid(), start:clipEnd(c) }));
+  S.clips.push(n); layoutTracks(); recomputeDuration(); selectClip(n.id); saveProject(); toast('Duplicated');
 }
 function updClipDomOnly(c){ const d=$(`.clip[data-clip="${c.id}"]`); if(d) updateClipDom(d,c); }
 
@@ -821,7 +900,7 @@ function syncAudio(){
   const act=activeClips(S.time);
   // media-based (video/audio from pool)
   S.media.forEach(m=>{ const el=els[m.id]; if(!el||m.type==='image') return;
-    const c=act.find(x=>x.mediaId===m.id);
+    const c=act.find(x=>x.mediaId===m.id && !x.noAudio) || act.find(x=>x.mediaId===m.id);
     if(c && S.playing && !S.tracks.find(t=>t.id===c.trackId).muted){
       const st=sourceTime(c);
       if(Math.abs(el.currentTime-st)>0.28){ try{el.currentTime=st;}catch(e){} }
@@ -984,11 +1063,72 @@ async function decodeTo16k(url){
 }
 
 /* ============================================================
+   Format / aspect ratio (landscape, short/vertical, square…)
+   ============================================================ */
+function setFormat(w,h,noSave){
+  S.W=w; S.H=h; canvas.width=w; canvas.height=h;
+  const sel=$('#fmt'); if(sel) sel.value=w+'x'+h;
+  draw(); if(!noSave) saveProject();
+}
+
+/* ============================================================
+   Project backup file (.clipforge) — portable, includes media+sfx
+   ============================================================ */
+function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader();
+  r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(blob); }); }
+async function b64ToBlob(d){ return (await fetch(d)).blob(); }
+
+async function saveProjectFile(){
+  modal(`<h3>Packing project…</h3><p>Bundling your media, sound effects and timeline into one file. Large videos take a moment.</p>
+    <div class="progress"><div id="pk-bar" style="width:8%"></div></div><div class="hint" id="pk-lbl"></div>`);
+  try{
+    const medRows=await idbAll('media'); const sfxRows=await idbAll('sfx');
+    const pack={ v:1, W:S.W, H:S.H, pxPerSec:S.pxPerSec, tracks:S.tracks, clips:S.clips, media:[], sfx:[] };
+    const total=medRows.length+sfxRows.length||1; let done=0;
+    for(const m of medRows){ pack.media.push({id:m.id,name:m.name,type:m.type,duration:m.duration,w:m.w,h:m.h,thumb:m.thumb,data:await blobToB64(m.blob)});
+      done++; $('#pk-bar').style.width=(8+done/total*84)+'%'; $('#pk-lbl').textContent='Packed '+m.name; }
+    for(const s of sfxRows){ pack.sfx.push({id:s.id,name:s.name,duration:s.duration,data:await blobToB64(s.blob)});
+      done++; $('#pk-bar').style.width=(8+done/total*84)+'%'; }
+    const blob=new Blob([JSON.stringify(pack)],{type:'application/json'});
+    const url=URL.createObjectURL(blob); const size=(blob.size/1048576).toFixed(1);
+    modal(`<h3>💾 Project backup ready</h3><p>${size} MB — everything's inside this one file. Keep it safe; open it on any computer to restore your whole project (media, sounds, timeline, format).</p>
+      <div class="modal-btns"><button class="tb-btn" onclick="closeModal()">Close</button>
+      <a class="tb-btn good" href="${url}" download="project.clipforge" onclick="setTimeout(closeModal,300)">⬇ Download backup</a></div>`);
+  }catch(e){ modal(`<h3>Couldn't pack project</h3><p>${esc(e.message||'')}</p><div class="modal-btns"><button class="tb-btn" onclick="closeModal()">OK</button></div>`); }
+}
+async function openProjectFile(file){
+  if(!file) return;
+  modal(`<h3>Opening project…</h3><p>Restoring media and sound effects.</p><div class="progress"><div id="op-bar" style="width:10%"></div></div>`);
+  try{
+    const pack=JSON.parse(await file.text());
+    // reset current session
+    S.media=[]; S.sfx=[]; S.clips=[]; S.sel=null; for(const k in els) delete els[k];
+    for(const k in sfxEls){ sfxEls[k].pause&&sfxEls[k].pause(); delete sfxEls[k]; }
+    const total=(pack.media?.length||0)+(pack.sfx?.length||0)||1; let done=0;
+    for(const m of (pack.media||[])){ const blob=await b64ToBlob(m.data); const url=URL.createObjectURL(blob);
+      const mm={id:m.id,name:m.name,type:m.type,duration:m.duration,w:m.w,h:m.h,thumb:m.thumb,url};
+      S.media.push(mm); ensureEl(mm);
+      try{ await idbPut('media',{id:m.id,name:m.name,type:m.type,duration:m.duration,w:m.w,h:m.h,thumb:m.thumb,blob}); }catch(e){}
+      done++; $('#op-bar').style.width=(10+done/total*80)+'%'; }
+    for(const s of (pack.sfx||[])){ const blob=await b64ToBlob(s.data); const url=URL.createObjectURL(blob);
+      S.sfx.push({id:s.id,name:s.name,duration:s.duration,url});
+      try{ await idbPut('sfx',{id:s.id,name:s.name,duration:s.duration,blob}); }catch(e){}
+      done++; $('#op-bar').style.width=(10+done/total*80)+'%'; }
+    S.tracks=pack.tracks||[]; S.clips=pack.clips||[]; S.pxPerSec=pack.pxPerSec||70; $('#zoom').value=S.pxPerSec;
+    if(!S.tracks.length) defaultTracks();
+    S.clips.forEach(c=>{ if(c.sfxId){ const s=S.sfx.find(x=>x.id===c.sfxId); if(s) c.url=s.url; } });
+    if(pack.W&&pack.H) setFormat(pack.W,pack.H,true);
+    renderPool(); renderSFX(); layoutTracks(); recomputeDuration(); draw(); saveProject();
+    closeModal(); toast('Project loaded');
+  }catch(e){ modal(`<h3>Couldn't open that file</h3><p>${esc(e.message||'Not a valid .clipforge file')}</p><div class="modal-btns"><button class="tb-btn" onclick="closeModal()">OK</button></div>`); }
+}
+
+/* ============================================================
    Persistence: project autosave
    ============================================================ */
 let saveT;
 function saveProject(){ clearTimeout(saveT); saveT=setTimeout(async()=>{
-  try{ await idbPut('kv',{k:'project', tracks:S.tracks, clips:S.clips, pxPerSec:S.pxPerSec});
+  try{ await idbPut('kv',{k:'project', tracks:S.tracks, clips:S.clips, pxPerSec:S.pxPerSec, W:S.W, H:S.H});
     const h=$('#autosave-hint'); h.textContent='Saved '+new Date().toLocaleTimeString(); }catch(e){}
 },600); }
 async function loadAll(){
@@ -1005,6 +1145,7 @@ async function loadAll(){
   const proj=await idbGet('kv','project');
   if(proj && proj.tracks && proj.tracks.length){ S.tracks=proj.tracks; S.clips=proj.clips||[]; S.pxPerSec=proj.pxPerSec||70;
     $('#zoom').value=S.pxPerSec;
+    if(proj.W&&proj.H) setFormat(proj.W,proj.H,true);
     // relink sfx clip urls
     S.clips.forEach(c=>{ if(c.sfxId){ const s=S.sfx.find(x=>x.id===c.sfxId); if(s) c.url=s.url; } });
   } else defaultTracks();
@@ -1025,6 +1166,17 @@ function initUI(){
   fi.onchange=()=>{ importFiles(fi.files); fi.value=''; };
   $('#btn-import-sfx').onclick=()=>fis.click();
   fis.onchange=()=>{ importSFX(fis.files); fis.value=''; };
+  // format
+  $('#fmt').onchange=e=>{ if(e.target.value==='custom'){ customFormatModal(); return; }
+    const [w,h]=e.target.value.split('x').map(Number); setFormat(w,h); toast('Format set to '+e.target.selectedOptions[0].text); };
+  // youtube + shortcuts
+  $('#btn-yt').onclick=youtubeModal;
+  $('#btn-keys').onclick=openHotkeys;
+  // project backup / open
+  const fip=$('#file-input-proj');
+  $('#btn-saveproj').onclick=saveProjectFile;
+  $('#btn-openproj').onclick=()=>fip.click();
+  fip.onchange=()=>{ openProjectFile(fip.files[0]); fip.value=''; };
   // dropzones
   setupDrop($('#dz-media'), importFiles);
   setupDrop($('#dz-sfx'), importSFX);
@@ -1050,6 +1202,17 @@ function initUI(){
   $('#ruler').addEventListener('mousedown',e=>{ pause(); scrubFromEvent(e);
     const mv=ev=>scrubFromEvent(ev); const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
     document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); });
+  // draggable playhead (red arrow)
+  $('#playhead').addEventListener('mousedown',e=>{ e.stopPropagation(); e.preventDefault(); pause(); scrubFromEvent(e);
+    const mv=ev=>scrubFromEvent(ev); const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
+    document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); });
+  // Ctrl + wheel to zoom timeline
+  scroll.addEventListener('wheel',e=>{ if(!(e.ctrlKey||e.metaKey)) return; e.preventDefault();
+    const scRect=scroll.getBoundingClientRect(); const cursorX=e.clientX-scRect.left;
+    const tAt=(cursorX+scroll.scrollLeft)/S.pxPerSec;
+    setZoom(S.pxPerSec*(e.deltaY<0?1.15:0.87));
+    scroll.scrollLeft=Math.max(0, tAt*S.pxPerSec-cursorX);
+  },{passive:false});
   // export / new
   $('#btn-export').onclick=exportVideo;
   $('#btn-newproj').onclick=()=>{ modal(`<h3>New project?</h3><p>Clears the timeline. Your imported media and saved sound effects stay.</p>
@@ -1058,14 +1221,12 @@ function initUI(){
     $('#np-yes').onclick=()=>{ S.clips=[]; S.sel=null; defaultTracks(); layoutTracks(); recomputeDuration(); renderProps(); draw(); closeModal(); saveProject(); }; };
   // deselect on empty area click
   $('#tracks-area').addEventListener('mousedown',e=>{ if(e.target.id==='tracks-area'){ S.sel=null; selectClip(null); } });
-  // keyboard
-  document.addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    if(e.code==='Space'){ e.preventDefault(); togglePlay(); }
-    else if(e.key==='s'||e.key==='S'){ splitAt(); }
-    else if(e.key==='Delete'||e.key==='Backspace'){ delClip(); }
-    else if(e.key==='ArrowLeft'){ seek(S.time-(e.shiftKey?0.1:1)); }
-    else if(e.key==='ArrowRight'){ seek(S.time+(e.shiftKey?0.1:1)); }
-    else if(e.key==='Home'){ seek(0); } else if(e.key==='End'){ seek(S.duration); }
+  // keyboard (customizable hotkeys)
+  document.addEventListener('keydown',e=>{ if(rebinding) return; if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    let k=e.key.toLowerCase(); if(e.key==='Backspace') k='delete';
+    const id=Object.keys(hotkeys).find(a=>hotkeys[a]===k);
+    if(id){ e.preventDefault(); runAction(id,e); }
   });
 }
 function setupDrop(zone, handler){
@@ -1074,10 +1235,123 @@ function setupDrop(zone, handler){
   zone.addEventListener('drop',e=>{ if(e.dataTransfer.files.length) handler(e.dataTransfer.files); });
 }
 
+/* ============================================================
+   Zoom / tracks / quick actions
+   ============================================================ */
+function setZoom(px){ S.pxPerSec=clamp(px,6,400); const z=$('#zoom'); if(z) z.value=clamp(Math.round(S.pxPerSec),10,240);
+  drawRuler(); layoutTracks(); updatePlayhead(); saveProject(); }
+function addVideoTrack(){ S.tracks.unshift(newTrack('video','Video '+(S.tracks.filter(t=>t.type==='video').length+1))); layoutTracks(); saveProject(); }
+function addAudioTrack(){ S.tracks.push(newTrack('audio','Audio '+(S.tracks.filter(t=>t.type==='audio').length+1))); layoutTracks(); saveProject(); }
+function addFadeQuick(which){ const c=S.clips.find(x=>x.id===S.sel); if(!c) return toast('Select a clip');
+  if(which==='in') c.fadeIn=Math.min(c.duration, (c.fadeIn||0)+0.5); else c.fadeOut=Math.min(c.duration,(c.fadeOut||0)+0.5);
+  layoutTracks(); renderProps(); draw(); saveProject(); toast('Fade '+which); }
+function muteClipTrack(){ const c=S.clips.find(x=>x.id===S.sel); if(!c) return; const t=S.tracks.find(x=>x.id===c.trackId);
+  if(t){ t.muted=!t.muted; renderTrackHeads(); saveProject(); toast(t.muted?'Track muted':'Track unmuted'); } }
+
+/* ============================================================
+   Customizable hotkeys
+   ============================================================ */
+const HK_ACTIONS=[
+  {id:'play',label:'Play / Pause',def:' '},
+  {id:'split',label:'Split at playhead',def:'s'},
+  {id:'delete',label:'Delete clip',def:'delete'},
+  {id:'duplicate',label:'Duplicate clip',def:'c'},
+  {id:'detach',label:'Detach audio',def:'d'},
+  {id:'fadeIn',label:'Add fade in (+0.5s)',def:'f'},
+  {id:'fadeOut',label:'Add fade out (+0.5s)',def:'g'},
+  {id:'nudgeL',label:'Playhead ‑1s (Shift = fine)',def:'arrowleft'},
+  {id:'nudgeR',label:'Playhead +1s (Shift = fine)',def:'arrowright'},
+  {id:'start',label:'Jump to start',def:'home'},
+  {id:'end',label:'Jump to end',def:'end'},
+  {id:'zoomIn',label:'Zoom in',def:'='},
+  {id:'zoomOut',label:'Zoom out',def:'-'},
+  {id:'mute',label:'Mute/unmute clip track',def:'m'},
+  {id:'addV',label:'New video track',def:'v'},
+  {id:'addA',label:'New audio track',def:'b'},
+  {id:'export',label:'Export video',def:'e'},
+];
+let hotkeys={}; let rebinding=false;
+function defaultHotkeys(){ hotkeys={}; HK_ACTIONS.forEach(a=>hotkeys[a.id]=a.def); }
+function saveHotkeys(){ if(db) idbPut('kv',{k:'hotkeys',map:hotkeys}).catch(()=>{}); }
+function keyLabel(k){ if(k===' ') return 'Space'; if(!k) return '—';
+  if(k==='arrowleft')return '←'; if(k==='arrowright')return '→'; if(k==='arrowup')return '↑'; if(k==='arrowdown')return '↓';
+  return k.length===1?k.toUpperCase():k.charAt(0).toUpperCase()+k.slice(1); }
+function runAction(id,e){ switch(id){
+  case 'play': togglePlay(); break;
+  case 'split': splitAt(); break;
+  case 'delete': delClip(); break;
+  case 'duplicate': duplicateClip(); break;
+  case 'detach': detachAudio(); break;
+  case 'fadeIn': addFadeQuick('in'); break;
+  case 'fadeOut': addFadeQuick('out'); break;
+  case 'nudgeL': seek(S.time-(e&&e.shiftKey?0.1:1)); break;
+  case 'nudgeR': seek(S.time+(e&&e.shiftKey?0.1:1)); break;
+  case 'start': seek(0); break;
+  case 'end': seek(S.duration); break;
+  case 'zoomIn': setZoom(S.pxPerSec*1.25); break;
+  case 'zoomOut': setZoom(S.pxPerSec/1.25); break;
+  case 'mute': muteClipTrack(); break;
+  case 'addV': addVideoTrack(); break;
+  case 'addA': addAudioTrack(); break;
+  case 'export': exportVideo(); break;
+}}
+function openHotkeys(){
+  const rows=HK_ACTIONS.map(a=>`<div class="kbd-row"><span>${a.label}</span><button class="k" data-hk="${a.id}">${keyLabel(hotkeys[a.id])}</button></div>`).join('');
+  modal(`<h3>⌨ Keyboard shortcuts</h3><p>Click any key, then press a new key to rebind it. Every action has a shortcut.</p>
+    <div style="max-height:330px;overflow:auto;margin:-2px 0 4px">${rows}</div>
+    <div class="modal-btns"><button class="tb-btn" id="hk-reset">Reset defaults</button><button class="tb-btn primary" onclick="closeModal()">Done</button></div>`);
+  $$('#modal [data-hk]').forEach(b=>b.onclick=()=>{
+    b.classList.add('rec'); b.textContent='press key…'; rebinding=true;
+    const cap=ev=>{ ev.preventDefault(); ev.stopPropagation(); let k=ev.key.toLowerCase();
+      Object.keys(hotkeys).forEach(id=>{ if(hotkeys[id]===k) hotkeys[id]=''; });
+      hotkeys[b.dataset.hk]=k; rebinding=false;
+      document.removeEventListener('keydown',cap,true); saveHotkeys(); openHotkeys(); };
+    document.addEventListener('keydown',cap,true);
+  });
+  $('#hk-reset').onclick=()=>{ defaultHotkeys(); saveHotkeys(); openHotkeys(); };
+}
+
+/* ============================================================
+   Custom aspect ratio
+   ============================================================ */
+function customFormatModal(){
+  modal(`<h3>Custom canvas size</h3><p>Enter width and height in pixels.</p>
+    <div class="row"><label>Width</label><input type="number" id="cf-w" value="${S.W}" min="120" max="4096"></div>
+    <div class="row"><label>Height</label><input type="number" id="cf-h" value="${S.H}" min="120" max="4096"></div>
+    <div class="modal-btns"><button class="tb-btn" onclick="closeModal()">Cancel</button>
+    <button class="tb-btn primary" id="cf-ok">Set size</button></div>`);
+  $('#cf-ok').onclick=()=>{ const w=clamp(+$('#cf-w').value||1280,120,4096), h=clamp(+$('#cf-h').value||720,120,4096);
+    setFormat(w,h); closeModal(); toast('Canvas set to '+w+'×'+h); };
+}
+
+/* ============================================================
+   YouTube converter (honest helper — static page can't fetch YouTube)
+   ============================================================ */
+function youtubeModal(){
+  modal(`<h3>Convert YouTube → MP4 / MP3</h3>
+    <p>Straight talk: a page running only in your browser can't pull video from YouTube. Google blocks cross-site
+    downloads, and doing it can run against YouTube's Terms of Service — so I can't honestly bake a working
+    downloader into this one file.</p>
+    <div class="row"><input type="text" id="yt-url" placeholder="Paste a YouTube link…"></div>
+    <div class="seg" style="margin:0 0 12px"><button class="on" data-f="mp4">MP4 (video)</button><button data-f="mp3">MP3 (audio)</button></div>
+    <p class="hint" style="line-height:1.5">The real, reliable way is a tiny free helper on your side using <b>yt-dlp</b>.
+    I can either give you a one-line command to run locally, or build you a small free web service so this button
+    downloads for real and drops the file straight onto your timeline. Tell me which in the chat and I'll set it up.</p>
+    <div class="modal-btns"><button class="tb-btn" onclick="closeModal()">Close</button></div>`);
+  $$('#modal .seg button').forEach(b=>b.onclick=()=>{ $$('#modal .seg button').forEach(x=>x.classList.toggle('on',x===b)); });
+}
+
 /* ---------- boot ---------- */
 (async function(){
+  defaultHotkeys();
   initUI();
-  try{ await loadAll(); }catch(e){ console.error(e); defaultTracks(); layoutTracks(); }
+  // warm the audio engine on first interaction so playback starts instantly (no space-bar delay)
+  const warm=()=>{ try{ ensureAudioCtx(); if(audioCtx.state==='suspended') audioCtx.resume(); }catch(e){}
+    window.removeEventListener('pointerdown',warm); window.removeEventListener('keydown',warm); };
+  window.addEventListener('pointerdown',warm); window.addEventListener('keydown',warm);
+  try{ await loadAll();
+    const hk=await idbGet('kv','hotkeys'); if(hk&&hk.map){ HK_ACTIONS.forEach(a=>{ if(hk.map[a.id]!==undefined) hotkeys[a.id]=hk.map[a.id]; }); }
+  }catch(e){ console.error(e); defaultTracks(); layoutTracks(); }
   draw(); updateTC();
 })();
 </script>
